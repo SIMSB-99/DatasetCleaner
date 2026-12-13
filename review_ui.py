@@ -120,10 +120,10 @@ def home(store, dataset, actor, rows):
                 st.error(str(error))
                 usable = False
     with editor:
-        if store.workflow == 'validation':
-            st.caption('Proposed labels')
-            st.write('Private' if row['privacy_label'] == 'private' else 'Non-private')
-            st.write(CATEGORIES[row['archetype']])
+        st.caption('Proposed labels')
+        privacy = {'private': 'Private', 'not_private': 'Non-private'}.get(row['privacy_label'], 'Not supplied')
+        st.write('Privacy label: ' + privacy)
+        st.write('Archetype: ' + CATEGORIES.get(row['archetype'], 'Not supplied'))
         st.radio('Decision', DECISIONS, horizontal=True, index=None, key='_review_answer',
                  format_func=str.title, on_change=decision_changed)
         if draft['decision'] and not row['confirmed']:
@@ -166,9 +166,8 @@ def home(store, dataset, actor, rows):
 
 def explorer(store, dataset, actor, rows):
     from annotation_explorer import browse
-    # Filtering must not reveal proposed source categories or labels in its Explorer.
-    entries = [dict(row, privacy_label=None, archetype=None) for row in rows] if store.workflow == 'filtering' else rows
-    event = browse(dataset['root_dir'], entries, key='review_explorer_' + dataset['id'] + '_' + actor)
+    # Both reviewing tasks show proposed labels; blind annotation uses its own projection.
+    event = browse(dataset['root_dir'], rows, key='review_explorer_' + dataset['id'] + '_' + actor)
     if not event or event.get('action') != 'open':
         return
     token = (dataset['id'], actor, event.get('nonce'))

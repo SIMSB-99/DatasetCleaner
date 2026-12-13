@@ -1,4 +1,5 @@
 """Synthetic FX/RX/AX round-trips; never open live study databases."""
+import gc
 import os
 from pathlib import Path
 import tempfile
@@ -17,6 +18,8 @@ class HybridFlowTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        # Release finalized SQLite handles before Windows removes the fixture directory.
+        self.addCleanup(gc.collect)
         self.root = Path(self.temp.name)
         env = {'IMGQA_' + mode.upper() + '_DB_PATH': str(self.root / (mode + '.sqlite'))
                for mode in ['blind', 'filtering', 'validation']}
@@ -94,6 +97,48 @@ class HybridFlowTests(unittest.TestCase):
         exported, actor = review_rows(store.export(dataset, 'F1'), 'filtering')
         self.assertEqual(actor, 'F1')
         self.assertEqual(sum(r['decision'] == 'keep' for r in exported), 1)
+
+    def test_proposed_labels_are_visible_in_both_review_tasks(self):
+        for workflow, actor in [('filtering', 'F1'), ('validation', 'R1')]:
+            with self.subTest(workflow=workflow):
+                store = ReviewStore(workflow)
+                dataset = store.register_dataset(workflow, self.root, self.inspected)
+                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'App.py'))
+                app.query_params['mode'] = 'validation'
+                app.query_params['task'] = workflow
+                app.session_state['_review_dataset'] = dataset
+                app.session_state['_review_actor'] = actor
+                app.run(timeout=20)
+                self.assertFalse(app.exception)
+                text = '\n'.join(x.value for x in app.markdown)
+                self.assertIn('Privacy label: Non-private', text)
+                self.assertIn('Archetype: Non-sensitive Locations', text)
+                self.assertFalse(any(r['decision'] for r in store.images(dataset, actor)))
+
+    def test_filtering_without_proposed_labels_displays_not_supplied(self):
+        inspected = [dict(r, privacy_label='', archetype='', candidate_type='') for r in self.inspected]
+        store = ReviewStore('filtering')
+        dataset = store.register_dataset('Unlabelled filtering', self.root, inspected)
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'App.py'))
+        app.query_params['mode'] = 'validation'
+        app.query_params['task'] = 'filtering'
+        app.session_state['_review_dataset'] = dataset
+        app.session_state['_review_actor'] = 'F1'
+        app.run(timeout=20)
+        self.assertFalse(app.exception)
+        text = '\n'.join(x.value for x in app.markdown)
+        self.assertIn('Privacy label: Not supplied', text)
+        self.assertIn('Archetype: Not supplied', text)
+
+    def test_review_explorer_receives_proposed_labels_for_both_tasks(self):
+        import review_ui
+        for workflow, actor in [('filtering', 'F1'), ('validation', 'R1')]:
+            with self.subTest(workflow=workflow):
+                store = ReviewStore(workflow)
+                with patch('annotation_explorer.browse', return_value=None) as browse:
+                    review_ui.explorer(store, {'id': 'test', 'root_dir': str(self.root)}, actor, self.rows)
+                self.assertIs(browse.call_args.args[1], self.rows)
+                self.assertEqual(browse.call_args.args[1][0]['archetype'], 'non_sensitive_locations')
 
 
 if __name__ == '__main__':
