@@ -117,7 +117,7 @@ Dataset images and CSVs are provided separately.
 4. Make your decision and click **Save & Next**.
 5. Download your response CSV from the bottom of the sidebar and return it to the coordinator.
 
-Filtering and label validation show the proposed privacy label and archetype above the decision buttons and in Explorer folders. Filtering inputs without labels display **Not supplied**. Blind annotation hides proposed labels.
+Filtering and label validation show the proposed privacy label, archetype and Places365 location above the decision buttons. Explorer folders show proposed labels. Filtering inputs without labels display **Not supplied**. Blind annotation hides proposed labels and source locations.
 
 For filtering, load the supplied **F1.csv** to restore existing decisions and continue with unanswered images. Use **Reviewed** or **All** to revisit saved decisions. Filtering exports convert Unsure to Keep; label validation preserves Unsure.
 

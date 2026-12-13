@@ -124,6 +124,13 @@ def home(store, dataset, actor, rows):
         privacy = {'private': 'Private', 'not_private': 'Non-private'}.get(row['privacy_label'], 'Not supplied')
         st.write('Privacy label: ' + privacy)
         st.write('Archetype: ' + CATEGORIES.get(row['archetype'], 'Not supplied'))
+        location_parts = row['places365_category'].strip('/').split('/')
+        if len(location_parts[0]) == 1 and len(location_parts) > 1:
+            location_parts = location_parts[1:]
+        location = location_parts[0].replace('_', ' ').capitalize()
+        if len(location_parts) > 1:
+            location += ' (' + ', '.join(part.replace('_', ' ') for part in location_parts[1:]) + ')'
+        st.write('Location: ' + location)
         st.radio('Decision', DECISIONS, horizontal=True, index=None, key='_review_answer',
                  format_func=str.title, on_change=decision_changed)
         if draft['decision'] and not row['confirmed']:

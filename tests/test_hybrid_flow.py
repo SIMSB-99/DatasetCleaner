@@ -91,6 +91,7 @@ class HybridFlowTests(unittest.TestCase):
         next(x for x in app.button if x.label == 'Start / resume').click().run()
         self.assertFalse(app.exception)
         self.assertIn('Export F1.csv', [x.label for x in app.sidebar.get('download_button')])
+        self.assertIn('Location: Street', '\n'.join(x.value for x in app.markdown))
         app.radio(key='_review_answer').set_value('unsure').run()
         next(x for x in app.button if x.label == 'Save & Next').click().run()
         self.assertFalse(app.exception)
@@ -99,10 +100,13 @@ class HybridFlowTests(unittest.TestCase):
         self.assertEqual(sum(r['decision'] == 'keep' for r in exported), 1)
 
     def test_proposed_labels_are_visible_in_both_review_tasks(self):
+        locations = [dict(r, places365_category='s/swimming_pool/indoor',
+                          places365_image_path='s/swimming_pool/indoor/' + r['image_path']) for r in self.rows]
+        _, inspected = inspect_candidates(self.root, locations)
         for workflow, actor in [('filtering', 'F1'), ('validation', 'R1')]:
             with self.subTest(workflow=workflow):
                 store = ReviewStore(workflow)
-                dataset = store.register_dataset(workflow, self.root, self.inspected)
+                dataset = store.register_dataset(workflow, self.root, inspected)
                 app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'App.py'))
                 app.query_params['mode'] = 'validation'
                 app.query_params['task'] = workflow
@@ -113,6 +117,7 @@ class HybridFlowTests(unittest.TestCase):
                 text = '\n'.join(x.value for x in app.markdown)
                 self.assertIn('Privacy label: Non-private', text)
                 self.assertIn('Archetype: Non-sensitive Locations', text)
+                self.assertIn('Location: Swimming pool (indoor)', text)
                 self.assertFalse(any(r['decision'] for r in store.images(dataset, actor)))
 
     def test_filtering_without_proposed_labels_displays_not_supplied(self):
