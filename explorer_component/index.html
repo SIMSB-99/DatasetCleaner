@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px "Segoe UI",Arial,sans-serif;color:#20252b;background:transparent}
+button{font:inherit;color:inherit;cursor:pointer}.shell{border:1px solid #dce0e5;border-radius:7px;display:flex;flex-direction:column;background:#fff;overflow:hidden}
+.address{display:flex;align-items:center;gap:5px;height:42px;min-height:42px;padding:0 12px;border-bottom:1px solid #e5e7eb;background:#fafbfc}
+.address button{border:0;background:transparent;border-radius:4px;padding:5px 7px}.address button:hover{background:#e7effa}
+.body{display:flex;flex:1;min-height:0}.tree{width:228px;min-width:180px;overflow:auto;padding:10px 6px;border-right:1px solid #e5e7eb;background:#fafbfc}
+.tree button{display:flex;align-items:center;gap:7px;text-align:left;width:100%;padding:8px;border:0;background:transparent;border-radius:4px}
+.tree button:hover{background:#e9eef5}.tree button.selected{background:#dceafe}.tree .child{padding-left:29px;font-size:12px}.branch{display:flex;align-items:center}.branch>.toggle{width:20px;min-width:20px;justify-content:center;padding:4px}.branch>.folder-row{flex:1;width:auto}
+.tree .name{flex:1}.count{font-size:11px;color:#697586}.pane{flex:1;overflow:auto;padding:16px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;align-content:start}
+.tile{border:1px solid transparent;border-radius:5px;background:#fff;text-align:center;padding:9px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:8px}
+.tile:hover,.tile:focus-visible{background:#eef5ff;border-color:#8bb5f0;outline:none}.tile img{height:110px;width:100%;object-fit:contain}.tile .label{font-size:12px;overflow-wrap:anywhere}.folder-icon{display:block;width:58px;height:45px;fill:#efbd4b;flex-shrink:0}.tree .folder-icon{width:20px;height:18px}
+.status{height:27px;min-height:27px;padding:5px 12px;border-top:1px solid #e5e7eb;color:#697586;font-size:12px}.empty{color:#77818c;padding:20px}
+@media(max-width:650px){.tree{width:170px;min-width:145px}.grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}}
+</style>
+</head>
+<body><div class="shell" id="shell"><nav class="address" id="address" aria-label="Folder path"></nav><div class="body"><aside class="tree" id="tree" aria-label="Folders"></aside><main class="pane" id="pane"><div class="grid" id="grid"></div></main></div><footer class="status" id="status"></footer></div>
+<script>
+let entries=[],categories={},folder='root',expanded=true,sequence=0;
+const icon='<svg class="folder-icon" viewBox="0 0 64 48" aria-hidden="true"><path d="M2 8a5 5 0 0 1 5-5h18l7 7h25a5 5 0 0 1 5 5v27a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/><path fill="#ffd371" d="M2 16h60v26a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/></svg>';
+function send(type,data){window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:type},data),'*')}
+function height(){let h=540;try{h=Math.max(240,parent.innerHeight-window.frameElement.getBoundingClientRect().top-18)}catch(e){}document.getElementById('shell').style.height=h+'px';send('streamlit:setFrameHeight',{height:h+2})}
+function items(key){if(key==='private')return entries.filter(x=>x.privacy==='private');if(key==='nonprivate')return entries.filter(x=>x.privacy==='not_private');if(key==='unannotated')return entries.filter(x=>!x.privacy);if(categories[key])return entries.filter(x=>x.archetype===key);return entries}
+function title(key){return {root:'Images',private:'Private',nonprivate:'Non-private',unannotated:'Unannotated'}[key]||categories[key]||key}
+function select(key){folder=key;document.getElementById('pane').scrollTop=0;render()}
+function button(text,fn){const b=document.createElement('button');b.type='button';b.textContent=text;b.addEventListener('click',fn);return b}
+function treeRow(key,child=false){const b=button('',()=>select(key));b.className=(child?'child ':'')+(folder===key?'selected':'');b.innerHTML=icon;const name=document.createElement('span');name.className='name';name.textContent=title(key);b.appendChild(name);const c=document.createElement('span');c.className='count';c.textContent=items(key).length;b.appendChild(c);return b}
+function folderTile(key){const b=button('',()=>select(key));b.className='tile';b.innerHTML=icon;const label=document.createElement('span');label.className='label';label.textContent=title(key);b.appendChild(label);const count=document.createElement('span');count.className='count';count.textContent=items(key).length+' images';b.appendChild(count);return b}
+function openImage(item){send('streamlit:setComponentValue',{value:{action:'open',image_id:item.id,nonce:Date.now()+'-'+(++sequence)},dataType:'json'})}
+function render(){
+ const tree=document.getElementById('tree');tree.replaceChildren();tree.appendChild(treeRow('root'));
+ const branch=document.createElement('div');branch.className='branch';const toggle=button(expanded?'▾':'▸',()=>{expanded=!expanded;render()});toggle.className='toggle';toggle.setAttribute('aria-label',expanded?'Collapse Private':'Expand Private');const privateRow=treeRow('private');privateRow.classList.add('folder-row');branch.append(toggle,privateRow);tree.appendChild(branch);
+ if(expanded)Object.keys(categories).forEach(k=>tree.appendChild(treeRow(k,true)));tree.appendChild(treeRow('nonprivate'));tree.appendChild(treeRow('unannotated'));
+ const address=document.getElementById('address');address.replaceChildren();address.appendChild(button('Images',()=>select('root')));
+ if(folder!=='root'){address.appendChild(document.createTextNode('›'));if(categories[folder]){address.appendChild(button('Private',()=>select('private')));address.appendChild(document.createTextNode('›'))}address.appendChild(button(title(folder),()=>select(folder)))}
+ const grid=document.getElementById('grid');grid.replaceChildren();let count=0;
+ if(folder==='root'){['private','nonprivate','unannotated'].forEach(k=>grid.appendChild(folderTile(k)));count=3}
+ else if(folder==='private'){Object.keys(categories).forEach(k=>grid.appendChild(folderTile(k)));count=Object.keys(categories).length}
+ else {const images=items(folder);count=images.length;images.forEach(item=>{const tile=button('',()=>openImage(item));tile.className='tile';tile.setAttribute('aria-label','Open '+item.id);if(item.thumbnail){const img=document.createElement('img');img.src='data:image/jpeg;base64,'+item.thumbnail;img.alt=item.id;img.loading='lazy';tile.appendChild(img)}else tile.appendChild(document.createTextNode('Image unavailable'));const label=document.createElement('span');label.className='label';label.textContent=item.id;tile.appendChild(label);grid.appendChild(tile)});if(!count){const empty=document.createElement('div');empty.className='empty';empty.textContent='This folder is empty.';grid.appendChild(empty)}}
+ document.getElementById('status').textContent=count+(folder==='root'||folder==='private'?' folders':' images');height();
+}
+window.addEventListener('message',event=>{if(event.source!==parent||event.data.type!=='streamlit:render')return;entries=event.data.args.entries||[];categories=event.data.args.categories||{};render()});
+window.addEventListener('resize',height);send('streamlit:componentReady',{apiVersion:1});height();
+</script></body></html>

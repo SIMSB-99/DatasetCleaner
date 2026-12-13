@@ -220,3 +220,15 @@ venv.bak/
 
 
 VLM4Context/
+
+# Local annotation state, exports and secrets (never publish research records).
+.local/
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db-*
+*.csv
+.env.*
+PLAN.md
+plan.md
+!tests/fixtures/*.csv
