@@ -16,6 +16,9 @@ def review_dirty():
 
 
 def mode_changed():
+    if dirty() or review_dirty():
+        st.session_state['_interface_mode'] = st.session_state['_last_interface']
+        return
     selected = st.session_state['_interface_mode']
     reset_workspace()
     st.query_params['mode'] = selected

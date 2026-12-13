@@ -29,6 +29,9 @@ def sidebar(store):
         upload = st.file_uploader('Candidate CSV', type=['csv'], key='_candidate_csv')
         root = st.text_input('Dataset root directory', key='_image_root')
         if st.button('Load images', disabled=not upload or not root or dirty(), use_container_width=True):
+            if dirty():
+                st.warning('Save or reset the current edits before loading images.')
+                return
             try:
                 candidates, _ = candidate_rows(upload.getvalue())
                 with st.spinner('Loading images…'):
@@ -101,6 +104,9 @@ def archetype_changed():
 
 
 def filter_changed():
+    if dirty():
+        st.session_state['_annotation_filter'] = st.session_state.get('_last_annotation_filter', 'Unannotated')
+        return
     st.session_state.pop('_current_path', None)
     reset_draft()
 
@@ -139,59 +145,65 @@ def review(store, dataset, actor, rows):
                 st.error(str(exc))
                 usable = False
     with editor:
-        st.radio('Privacy label', ['private', 'not_private'], index=None, horizontal=True,
-                 format_func=lambda value: 'Private' if value == 'private' else 'Non-private',
-                 key='_privacy_input', on_change=privacy_changed)
-        if draft['privacy_label'] == 'private':
-            with st.container(key='archetype_choices'):
-                st.radio('Archetype', list(PRIVATE), index=None,
-                         format_func=lambda value: PRIVATE[value], key='_archetype_input', on_change=archetype_changed)
-            st.caption('Choose the one archetype that most directly explains your privacy judgment.')
-        elif draft['privacy_label'] == 'not_private':
-            st.caption('Non-sensitive Locations')
+        annotation_controls(store, dataset, actor, rows, visible, index, mode, usable)
+
+
+@st.fragment
+def annotation_controls(store, dataset, actor, rows, visible, index, mode, usable):
+    """Rerun answer controls only; keep scene pixels outside selection updates."""
+    row = visible[index]
+    current = row['image_path']
+    draft = st.session_state['_draft']
+    st.radio('Privacy label', ['private', 'not_private'], index=None, horizontal=True,
+             format_func=lambda value: 'Private' if value == 'private' else 'Non-private',
+             key='_privacy_input', on_change=privacy_changed)
+    if draft['privacy_label'] == 'private':
+        with st.container(key='archetype_choices'):
+            st.radio('Archetype', list(PRIVATE), index=None,
+                     format_func=lambda value: PRIVATE[value], key='_archetype_input', on_change=archetype_changed)
+        st.caption('Choose the one archetype that most directly explains your privacy judgment.')
+    elif draft['privacy_label'] == 'not_private':
+        st.caption('Non-sensitive Locations')
+    try:
+        normalize_pair(draft['privacy_label'], draft['archetype'])
+        valid = usable
+    except ValueError:
+        valid = False
+    if st.button('Next →', type='primary', use_container_width=True, disabled=not valid):
         try:
-            normalize_pair(draft['privacy_label'], draft['archetype'])
-            valid = usable
-        except ValueError:
-            valid = False
-        if st.button('Save & Next', type='primary', use_container_width=True, disabled=not valid):
-            try:
-                store.save(dataset['id'], actor, current, draft['privacy_label'], draft['archetype'], draft['revision'])
-                if mode == 'Unannotated':
-                    remaining = [candidate for candidate in rows if candidate['image_path'] != current and not candidate['privacy_label']]
-                    later = [candidate for candidate in remaining if candidate['position'] > row['position']]
-                    target = (later or remaining or [row])[0]
-                else:
-                    target = (visible[index + 1:] or visible[:index] or [row])[0]
-                go_to(store, dataset, actor, target['image_path'])
-                st.rerun()
-            except ConflictError as exc:
-                st.error(str(exc))
-                st.session_state['_conflict'] = True
-        previous, following = st.columns(2)
-        back = previous.button('← Previous', disabled=dirty() or index == 0, use_container_width=True)
-        forward = following.button('Next →', disabled=dirty() or index == len(visible) - 1, use_container_width=True)
-        if back or forward:
-            go_to(store, dataset, actor, visible[index + (1 if forward else -1)]['image_path'])
+            store.save(dataset['id'], actor, current, draft['privacy_label'], draft['archetype'], draft['revision'])
+            if mode == 'Unannotated':
+                remaining = [candidate for candidate in rows if candidate['image_path'] != current and not candidate['privacy_label']]
+                later = [candidate for candidate in remaining if candidate['position'] > row['position']]
+                target = (later or remaining or [row])[0]
+            else:
+                target = (visible[index + 1:] or visible[:index] or [row])[0]
+            go_to(store, dataset, actor, target['image_path'])
             st.rerun()
-        if dirty():
-            if st.button('Reset edits', use_container_width=True):
-                reset_draft()
-                st.rerun()
-        else:
-            st.caption('Saved' if row['privacy_label'] else 'Not annotated')
-        if st.session_state.get('_conflict') and st.button('Reload saved response'):
+        except ConflictError as exc:
+            st.error(str(exc))
+            st.session_state['_conflict'] = True
+    if st.button('← Previous', disabled=dirty() or index == 0, use_container_width=True):
+        go_to(store, dataset, actor, visible[index - 1]['image_path'])
+        st.rerun()
+    if dirty():
+        if st.button('Reset edits', use_container_width=True):
             reset_draft()
             st.rerun()
-        if row['privacy_label']:
-            with st.popover('More', use_container_width=True):
-                if st.button('Clear saved response', disabled=dirty()):
-                    try:
-                        store.save(dataset['id'], actor, current, None, None, draft['revision'])
-                        reset_draft()
-                        st.rerun()
-                    except ConflictError as exc:
-                        st.error(str(exc))
+    else:
+        st.caption('Saved' if row['privacy_label'] else 'Not annotated')
+    if st.session_state.get('_conflict') and st.button('Reload saved response'):
+        reset_draft()
+        st.rerun()
+    if row['privacy_label']:
+        with st.popover('More', use_container_width=True):
+            if st.button('Clear saved response', disabled=dirty()):
+                try:
+                    store.save(dataset['id'], actor, current, None, None, draft['revision'])
+                    reset_draft()
+                    st.rerun()
+                except ConflictError as exc:
+                    st.error(str(exc))
 
 
 def explorer(store, dataset, actor, rows):
@@ -240,6 +252,8 @@ def workspace():
     try:
         store = open_store(os.environ.get('IMGQA_BLIND_DB_PATH', ''))
         sidebar(store)
+        if dirty():
+            st.session_state['_view'] = st.session_state.get('_last_annotation_view', 'Home')
         with st.container(key='toolbar'):
             navigation, progress, filtering = st.columns([1.7, 3.3, 2.5], vertical_alignment='center')
             with navigation:
@@ -262,6 +276,8 @@ def workspace():
             with st.container(key='sidebar_export'):
                 st.download_button('Export {}.csv'.format(actor), store.export(dataset['id'], actor).encode('utf-8'),
                                    file_name=actor + '.csv', mime='text/csv', use_container_width=True)
+        st.session_state['_last_annotation_view'] = view
+        st.session_state['_last_annotation_filter'] = st.session_state.get('_annotation_filter', 'Unannotated')
         if view == 'Explorer':
             explorer(store, dataset, actor, rows)
         else:

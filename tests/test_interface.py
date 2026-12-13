@@ -92,15 +92,16 @@ class InterfaceTests(unittest.TestCase):
         self.assertIsNone(self.app.radio(key='_privacy_input').value)
         self.app.radio(key='_privacy_input').set_value('not_private').run()
         self.assertEqual(len([s for s in self.app.radio if s.key == '_archetype_input']), 0)
-        self.button('Save & Next').click().run()
+        self.button('Next →').click().run()
         self.assertFalse(self.app.exception)
         self.assertEqual(self.store.images(self.dataset, 'A01')[0]['archetype'], CONTROL)
         self.assertIsNone(self.app.radio(key='_privacy_input').value)
         self.app.radio(key='_privacy_input').set_value('private').run()
         self.assertIsNone(self.app.radio(key='_archetype_input').value)
-        self.assertTrue(self.button('Save & Next').disabled)
+        self.assertTrue(self.button('Next →').disabled)
+        self.assertEqual(sum(b.label == 'Next →' for b in self.app.button), 1)
         self.app.radio(key='_archetype_input').set_value('home').run()
-        self.button('Save & Next').click().run()
+        self.button('Next →').click().run()
         self.assertFalse(self.app.exception)
         self.assertEqual(sum(bool(r['privacy_label']) for r in self.store.images(self.dataset, 'A01')), 2)
         self.assertNotIn('Save', [b.label for b in self.app.button])
@@ -110,12 +111,12 @@ class InterfaceTests(unittest.TestCase):
         self.start()
         self.activate()
         self.app.radio(key='_privacy_input').set_value('not_private').run()
-        self.assertTrue(self.button('Next →').disabled)
+        self.assertFalse(self.button('Next →').disabled)
         self.assertTrue(self.app.radio(key='_view').disabled)
         self.button('Reset edits').click().run()
         self.assertIsNone(self.app.radio(key='_privacy_input').value)
         self.app.radio(key='_privacy_input').set_value('not_private').run()
-        self.button('Save & Next').click().run()
+        self.button('Next →').click().run()
         self.app.radio(key='_annotation_filter').set_value('Annotated').run()
         self.button('Clear saved response').click().run()
         self.assertFalse(self.app.exception)
@@ -124,11 +125,25 @@ class InterfaceTests(unittest.TestCase):
         self.assertIsNone(self.app.radio(key='_privacy_input').value)
         self.assertEqual(self.app.session_state['_reviewer'], 'A02')
 
+    def test_fragment_edits_cannot_be_discarded_by_stale_mode_or_filter_controls(self):
+        import annotation_ui
+        import hybrid_ui
+        state = {'_draft': dict(privacy_label='private', archetype='home',
+                               saved_privacy=None, saved_archetype=None),
+                 '_interface_mode': 'validation', '_last_interface': 'blind',
+                 '_annotation_filter': 'Annotated', '_last_annotation_filter': 'Unannotated'}
+        with patch.object(annotation_ui.st, 'session_state', state):
+            hybrid_ui.mode_changed()
+            self.assertEqual(state['_interface_mode'], 'blind')
+            annotation_ui.filter_changed()
+            self.assertEqual(state['_annotation_filter'], 'Unannotated')
+            self.assertEqual(state['_draft']['archetype'], 'home')
+
     def test_single_digit_ids_and_progress_resume(self):
         self.start()
         self.activate('A1')
         self.app.radio(key='_privacy_input').set_value('not_private').run()
-        self.button('Save & Next').click().run()
+        self.button('Next →').click().run()
         self.assertEqual(sum(bool(r['privacy_label']) for r in self.store.images(self.dataset, 'A1')), 1)
         self.assertIn('Export A1.csv', [b.label for b in self.app.sidebar.get('download_button')])
         self.activate('A10')

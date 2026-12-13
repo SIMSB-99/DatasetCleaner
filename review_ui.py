@@ -83,10 +83,6 @@ def go_to(store, dataset, actor, path):
     reset_draft()
 
 
-def decision_changed():
-    st.session_state['_review_draft']['decision'] = st.session_state['_review_answer'] or ''
-
-
 def filter_changed():
     st.session_state.pop('_review_current', None)
     reset_draft()
@@ -108,7 +104,7 @@ def home(store, dataset, actor, rows):
         go_to(store, dataset, actor, current)
         st.session_state['_review_draft'] = dict(row, saved_decision=row['decision'] or '', decision=row['decision'] or '')
     draft = st.session_state['_review_draft']
-    st.session_state['_review_answer'] = draft['decision'] or None
+    st.session_state.setdefault('_review_answer', draft['decision'] or None)
     viewer, editor = st.columns([3.2, 1.6], gap='large')
     usable = True
     with viewer:
@@ -131,29 +127,30 @@ def home(store, dataset, actor, rows):
         if len(location_parts) > 1:
             location += ' (' + ', '.join(part.replace('_', ' ') for part in location_parts[1:]) + ')'
         st.write('Location: ' + location)
-        st.radio('Decision', DECISIONS, horizontal=True, index=None, key='_review_answer',
-                 format_func=str.title, on_change=decision_changed)
-        if draft['decision'] and not row['confirmed']:
-            st.caption('Confirm this decision with Save & Next.')
-        if st.button('Save & Next', type='primary', use_container_width=True,
-                     disabled=not usable or not draft['decision']):
-            try:
-                store.save(dataset['id'], actor, current, draft['decision'], draft['revision'])
-                remaining = [r for r in visible if r['image_path'] != current]
-                if scope == 'Unreviewed':
-                    later = [r for r in remaining if r['position'] > row['position']]
-                    target = (later or remaining or [row])[0]
-                else:
-                    target = (visible[index + 1:] or visible[:index] or [row])[0]
-                go_to(store, dataset, actor, target['image_path'])
-                st.rerun()
-            except ConflictError as error:
-                st.error(str(error))
-        previous, following = st.columns(2)
-        back = previous.button('← Previous', disabled=review_dirty() or index == 0, use_container_width=True)
-        forward = following.button('Next →', disabled=review_dirty() or index == len(visible) - 1, use_container_width=True)
-        if back or forward:
-            go_to(store, dataset, actor, visible[index + (1 if forward else -1)]['image_path'])
+        with st.form('_review_decision_form', border=False):
+            answer = st.radio('Decision', DECISIONS, horizontal=True, index=None, key='_review_answer',
+                              format_func=str.title)
+            advance = st.form_submit_button('Next →', type='primary', use_container_width=True,
+                                            disabled=not usable)
+        if advance:
+            draft['decision'] = answer or ''
+            if not draft['decision']:
+                st.warning('Select a decision before continuing.')
+            else:
+                try:
+                    store.save(dataset['id'], actor, current, draft['decision'], draft['revision'])
+                    remaining = [r for r in visible if r['image_path'] != current]
+                    if scope == 'Unreviewed':
+                        later = [r for r in remaining if r['position'] > row['position']]
+                        target = (later or remaining or [row])[0]
+                    else:
+                        target = (visible[index + 1:] or visible[:index] or [row])[0]
+                    go_to(store, dataset, actor, target['image_path'])
+                    st.rerun()
+                except ConflictError as error:
+                    st.error(str(error))
+        if st.button('← Previous', disabled=review_dirty() or index == 0, use_container_width=True):
+            go_to(store, dataset, actor, visible[index - 1]['image_path'])
             st.rerun()
         if review_dirty() and st.button('Reset edits', use_container_width=True):
             reset_draft()

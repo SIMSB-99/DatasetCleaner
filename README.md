@@ -114,7 +114,7 @@ Dataset images and CSVs are provided separately.
 1. Upload the CSV and enter the full local path of the dataset folder containing the images.
 2. Click **Load images**.
 3. Enter your assigned ID and click **Start / resume**.
-4. Make your decision and click **Save & Next**.
+4. Select your answer and click **Next →** to save it and advance.
 5. Download your response CSV from the bottom of the sidebar and return it to the coordinator.
 
 Filtering and label validation show the proposed privacy label, archetype and Places365 location above the decision buttons. Explorer folders show proposed labels. Filtering inputs without labels display **Not supplied**. Blind annotation hides proposed labels and source locations.
@@ -123,7 +123,7 @@ For filtering, load the supplied **F1.csv** to restore existing decisions and co
 
 For blind annotation, select Private and one archetype, or Non-private, which automatically assigns Non-sensitive Locations.
 
-Progress is saved locally. Exporting does not clear it. To resume filtering or validation on another computer, load your latest response CSV with the same dataset. Keep image filenames unchanged.
+In filtering and validation, selecting a decision does not refresh the page; **Next →** saves it. Navigating away before clicking Next discards the unsubmitted selection. In blind annotation, changing privacy or archetype refreshes only the answer panel, keeping the image steady. Progress is saved locally. Exporting does not clear it. To resume filtering or validation on another computer, load your latest response CSV with the same dataset. Keep image filenames unchanged.
 
 ## Updating the tool
 
