@@ -1,0 +1,100 @@
+"""Synthetic FX/RX/AX round-trips; never open live study databases."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+from streamlit.testing.v1 import AppTest
+from annotation_io import IMAGE_COLUMNS, candidate_rows, csv_text, inspect_candidates, read_csv, response_rows
+from annotation_store import Store
+from review_io import FILTER_COLUMNS, REVIEW_COLUMNS, export_rows, review_rows
+from review_store import ReviewStore
+
+
+class HybridFlowTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        env = {'IMGQA_' + mode.upper() + '_DB_PATH': str(self.root / (mode + '.sqlite'))
+               for mode in ['blind', 'filtering', 'validation']}
+        self.environment = patch.dict(os.environ, env)
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        self.rows = []
+        for i in range(1, 4):
+            name = f'image_{i:06}.jpg'
+            Image.new('RGB', (30, 20), (i * 40, 50, 60)).save(self.root / name)
+            self.rows.append(dict(image_path=name, places365_category='s/street', places365_category_index='319',
+                places365_image_path='s/street/' + name, privacy_label='not_private',
+                archetype='non_sensitive_locations', candidate_type='clear'))
+        _, self.inspected = inspect_candidates(self.root, self.rows)
+
+    def test_filterer_and_reviewer_schemas_are_distinct(self):
+        records = [dict(r, filterer_id='F1', decision='unsure') for r in self.rows]
+        parsed, actor = review_rows(csv_text(records, FILTER_COLUMNS), 'filtering')
+        self.assertEqual(actor, 'F1')
+        exported = export_rows(parsed, actor, 'filtering')
+        columns, data = read_csv(exported)
+        self.assertEqual(columns, FILTER_COLUMNS)
+        self.assertTrue(all(r['decision'] == 'keep' for r in data))
+        with self.assertRaises(ValueError):
+            review_rows(exported, 'validation')
+        reviewed = [dict(r, reviewer_id='R1', decision='unsure') for r in self.rows]
+        parsed, actor = review_rows(csv_text(reviewed, REVIEW_COLUMNS), 'validation')
+        self.assertTrue(all(r['decision'] == 'unsure' for r in read_csv(export_rows(parsed, actor))[1]))
+
+    def test_filtering_and_validation_progress_cannot_mix(self):
+        filtering, validation = ReviewStore('filtering'), ReviewStore('validation')
+        fd = filtering.register_dataset('Filtering', self.root, self.inspected[:2])
+        rd = validation.register_dataset('Validation', self.root, self.inspected[:2])
+        filtering.save(fd, 'F1', self.rows[0]['image_path'], 'keep', 0)
+        filtering.position(fd, 'F1', self.rows[0]['image_path'])
+        validation.save(rd, 'R1', self.rows[0]['image_path'], 'discard', 0)
+        self.assertEqual(filtering.register_dataset('Expanded', self.root, self.inspected), fd)
+        self.assertEqual(validation.register_dataset('Expanded', self.root, self.inspected), rd)
+        self.assertEqual(next(r for r in filtering.images(fd, 'F1') if r['image_path'] == self.rows[0]['image_path'])['decision'], 'keep')
+        self.assertEqual(next(r for r in validation.images(rd, 'R1') if r['image_path'] == self.rows[0]['image_path'])['decision'], 'discard')
+        with self.assertRaises(ValueError):
+            filtering.images(fd, 'R1')
+
+    def test_blind_projection_does_not_preload_reference_answers(self):
+        supplied = [dict(r, R1_decision='keep', R2_decision='discard') for r in self.rows]
+        projected, _ = candidate_rows(csv_text(supplied, list(supplied[0])))
+        self.assertEqual(set(projected[0]), set(IMAGE_COLUMNS))
+        _, images = inspect_candidates(self.root, projected)
+        store = Store()
+        dataset = store.register_dataset('Blind', self.root, images)
+        self.assertTrue(all(r['privacy_label'] is None for r in store.images(dataset, 'A1')))
+        row = store.images(dataset, 'A1')[0]
+        store.save(dataset, 'A1', row['image_path'], 'private', 'home', 0)
+        exported = store.export(dataset, 'A1')
+        fields, _ = read_csv(exported)
+        self.assertEqual(fields[-2:], ['predicted_privacy_label', 'predicted_archetype'])
+        restored = response_rows(exported, 'A1', [r['image_path'] for r in images])
+        self.assertEqual(sum(r['privacy_label'] == 'private' for r in restored), 1)
+
+    def test_filtering_ui_accepts_f1_and_exports_f1(self):
+        store = ReviewStore('filtering')
+        dataset = store.register_dataset('Filter', self.root, self.inspected)
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'App.py'))
+        app.query_params['mode'] = 'validation'
+        app.query_params['task'] = 'filtering'
+        app.session_state['_review_dataset'] = dataset
+        app.run(timeout=20)
+        next(x for x in app.text_input if x.label == 'Filterer ID').set_value('F1')
+        next(x for x in app.button if x.label == 'Start / resume').click().run()
+        self.assertFalse(app.exception)
+        self.assertIn('Export F1.csv', [x.label for x in app.sidebar.get('download_button')])
+        app.radio(key='_review_answer').set_value('unsure').run()
+        next(x for x in app.button if x.label == 'Save & Next').click().run()
+        self.assertFalse(app.exception)
+        exported, actor = review_rows(store.export(dataset, 'F1'), 'filtering')
+        self.assertEqual(actor, 'F1')
+        self.assertEqual(sum(r['decision'] == 'keep' for r in exported), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

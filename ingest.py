@@ -1,44 +1,28 @@
+"""Load blind candidate membership; legacy validation is on label_validation_interface."""
 import argparse
-import os
-import sys
-import pandas as pd
-from db import init_db, upsert_dataset, insert_images
+from pathlib import Path
+from annotation_io import candidate_rows, inspect_candidates
+from annotation_store import Store
 
-REQUIRED_COLS = ["image_name", "image_path"]
 
-def ingest(dataset_name: str, root_dir: str, csv_path: str):
-    if not os.path.isdir(root_dir):
-        print(f"[ERR] root_dir does not exist: {root_dir}")
-        sys.exit(1)
-    if not os.path.isfile(csv_path):
-        print(f"[ERR] CSV not found: {csv_path}")
-        sys.exit(1)
+def ingest(dataset_name, root_dir, csv_path, expected_count=None, encoding='auto'):
+    rows, summary = candidate_rows(Path(csv_path).read_bytes(), encoding)
+    if expected_count is not None and len(rows) != expected_count:
+        raise ValueError('Selected {} candidates, not the expected {}.'.format(len(rows), expected_count))
+    root, inspected = inspect_candidates(root_dir, rows)
+    return Store().register_dataset(dataset_name, root, inspected), summary
 
-    df = pd.read_csv(csv_path)
-    for c in REQUIRED_COLS:
-        if c not in df.columns:
-            print(f"[ERR] Missing required column: {c}")
-            sys.exit(1)
 
-    # Build rows: (image_name, image_path, metadata_dict)
-    rows = []
-    other_cols = [c for c in df.columns if c not in REQUIRED_COLS]
-    for _, r in df.iterrows():
-        name = str(r["image_name"])
-        rel_path = str(r["image_path"])
-        meta = {c: (None if pd.isna(r[c]) else r[c]) for c in other_cols}
-        rows.append((name, rel_path, meta))
-
-    dataset_id = upsert_dataset(dataset_name, os.path.abspath(root_dir))
-    inserted = insert_images(dataset_id, rows)
-    print(f"[OK] Dataset='{dataset_name}' (id={dataset_id}). Inserted {inserted} images.")
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Ingest an image CSV into the local DB.")
-    parser.add_argument("--dataset", required=True, help="Dataset name (unique).")
-    parser.add_argument("--root", required=True, help="Root directory containing images.")
-    parser.add_argument("--csv", required=True, help="Path to metadata CSV.")
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dataset', required=True)
+    parser.add_argument('--root', required=True)
+    parser.add_argument('--csv', required=True)
+    parser.add_argument('--expected-count', type=int)
+    parser.add_argument('--encoding', choices=['auto', 'utf-8-sig', 'cp1252'], default='auto')
     args = parser.parse_args()
-
-    init_db()
-    ingest(args.dataset, args.root, args.csv)
+    try:
+        _, summary = ingest(args.dataset, args.root, args.csv, args.expected_count, args.encoding)
+        print('Loaded {} candidates. No responses were initialized.'.format(summary['candidate_count']))
+    except (ValueError, OSError) as exc:
+        parser.exit(1, 'Ingestion failed: {}\n'.format(exc if isinstance(exc, ValueError) else 'Cannot read selected files.'))
