@@ -184,6 +184,47 @@ class HybridFlowTests(unittest.TestCase):
                 self.assertIs(browse.call_args.args[1], self.rows)
                 self.assertEqual(browse.call_args.args[1][0]['archetype'], 'non_sensitive_locations')
 
+    def test_shortcuts_save_advance_and_preserve_task_export_rules(self):
+        for workflow, actor in [('filtering', 'F1'), ('validation', 'R1')]:
+            with self.subTest(workflow=workflow):
+                store = ReviewStore(workflow)
+                dataset = store.register_dataset(workflow, self.root, self.inspected)
+                app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'App.py'))
+                app.query_params['mode'] = 'validation'
+                app.query_params['task'] = workflow
+                app.session_state['_review_dataset'] = dataset
+                app.session_state['_review_actor'] = actor
+                with patch('review_ui.review_shortcuts', return_value=None) as bridge:
+                    app.run(timeout=20)
+                    for number, decision in enumerate(['keep', 'discard', 'unsure']):
+                        current = app.session_state['_review_current']
+                        event = dict(context=bridge.call_args.kwargs['context'], decision=decision, nonce=str(number))
+                        bridge.return_value = event
+                        app.run()
+                        self.assertFalse(app.exception)
+                        records = store.images(dataset, actor)
+                        saved = next(r for r in records if r['image_path'] == current)
+                        self.assertEqual(saved['decision'], decision)
+                        self.assertEqual(saved['revision'], 1)
+                        self.assertTrue(saved['confirmed'])
+                        # Persisted component values must not save the next image again.
+                        app.run()
+                        self.assertEqual(sum(bool(r['decision']) for r in store.images(dataset, actor)), number + 1)
+                exported = read_csv(store.export(dataset, actor))[1]
+                expected = {'keep', 'discard'} if workflow == 'filtering' else {'keep', 'discard', 'unsure'}
+                self.assertEqual({r['decision'] for r in exported}, expected)
+
+    def test_shortcut_events_ignore_stale_malformed_and_repeated_inputs(self):
+        import review_ui
+        with patch.object(review_ui.st, 'session_state', {}):
+            self.assertEqual(review_ui.shortcut_decision(None, 'current'), '')
+            self.assertEqual(review_ui.shortcut_decision(dict(context='old', decision='keep', nonce='a'), 'current'), '')
+            self.assertEqual(review_ui.shortcut_decision(dict(context='current', decision='invalid', nonce='a'), 'current'), '')
+            self.assertEqual(review_ui.shortcut_decision(dict(context='current', decision='keep', nonce=1), 'current'), '')
+            event = dict(context='current', decision='keep', nonce='a')
+            self.assertEqual(review_ui.shortcut_decision(event, 'current'), 'keep')
+            self.assertEqual(review_ui.shortcut_decision(event, 'current'), '')
+
 
 if __name__ == '__main__':
     unittest.main()

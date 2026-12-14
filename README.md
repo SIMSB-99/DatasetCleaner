@@ -109,7 +109,7 @@ Dataset images and CSVs are provided separately.
 | --- | --- | --- | --- |
 | Initial filtering | http://localhost:8501/?mode=validation&task=filtering | Initial_Metadata.csv or saved F1.csv | F1 |
 | Label validation | http://localhost:8501/?mode=validation | Candidate_Metadata.csv or saved RX.csv | R1, R2, ... |
-| Blind annotation | http://localhost:8501/?mode=blind | Annotation_Metadata.csv | A1, A2, ... |
+| Blind annotation | http://localhost:8501/?mode=blind | Candidate_Metadata.csv or Annotation_Metadata.csv | A1, A2, ... |
 
 1. Upload the CSV and enter the full local path of the dataset folder containing the images.
 2. Click **Load images**.
@@ -117,7 +117,9 @@ Dataset images and CSVs are provided separately.
 4. Select your answer and click **Next →** to save it and advance.
 5. Download your response CSV from the bottom of the sidebar and return it to the coordinator.
 
-Filtering and label validation show the proposed privacy label, archetype and Places365 location above the decision buttons. Explorer folders show proposed labels. Filtering inputs without labels display **Not supplied**. Blind annotation hides proposed labels and source locations.
+All Home interfaces show the supplied privacy label, archetype and Places365 location above the answer controls. Missing source labels display **Not supplied**. The annotation interface displays labels from Candidate_Metadata.csv separately from the annotator's own answers and does not preselect them. Showing proposed labels means this collection is not blind, despite the existing Blind annotation interface name. Source labels are display-only for the uploaded session; re-upload the CSV after restarting. Annotation Explorer folders continue to reflect only the annotator's own answers.
+
+In initial filtering and label validation, **K = Keep**, **U = Unsure**, and **D = Discard** immediately save the displayed image and advance. Mouse selection plus **Next →** still works. Shortcuts are ignored while typing, in dialogs, with modifier keys, or while a shortcut save is pending; holding a key does not label multiple images. Shortcuts are active only on the review Home view, not in annotation or Explorer.
 
 For filtering, load the supplied **F1.csv** to restore existing decisions and continue with unanswered images. Use **Reviewed** or **All** to revisit saved decisions. Filtering exports convert Unsure to Keep; label validation preserves Unsure.
 

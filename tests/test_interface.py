@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PIL import Image
-from annotation_io import CONTROL, inspect_candidates
+from annotation_io import CONTROL, inspect_candidates, candidate_reference_labels, csv_text
 from annotation_store import Store
 
 HAS_STREAMLIT = importlib.util.find_spec('streamlit') is not None
@@ -85,6 +85,43 @@ class InterfaceTests(unittest.TestCase):
         self.assertNotIn('Saved image', labels)
         self.assertEqual(len(self.app.main.get('file_uploader')), 0)
         self.assertFalse(any('Restore' in e.label or 'Select for Home' in e.label for e in self.app.button))
+
+    def test_uploaded_reference_labels_display_without_initializing_or_overwriting_answers(self):
+        self.start()
+        rows = self.store.images(self.dataset, 'A1')
+        supplied = [dict(row, privacy_label='private', archetype='home') for row in rows]
+        references = candidate_reference_labels(csv_text(supplied, list(supplied[0])))
+        self.app.session_state['_candidate_references'] = {self.dataset: references}
+        self.activate('A1')
+        text = '\n'.join(x.value for x in self.app.markdown)
+        self.assertIn('Privacy label: Private', text)
+        self.assertIn('Archetype: Home', text)
+        self.assertIn('Location: Airfield', text)
+        self.assertIsNone(self.app.radio(key='_privacy_input').value)
+        self.assertTrue(all(row['privacy_label'] is None for row in self.store.images(self.dataset, 'A1')))
+        self.app.radio(key='_privacy_input').set_value('not_private').run()
+        self.button('Next →').click().run()
+        self.app.radio(key='_annotation_filter').set_value('Annotated').run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.app.radio(key='_privacy_input').value, 'not_private')
+        self.assertIn('Privacy label: Private', '\n'.join(x.value for x in self.app.markdown))
+        saved = next(row for row in self.store.images(self.dataset, 'A1') if row['privacy_label'])
+        self.assertEqual((saved['privacy_label'], saved['archetype']), ('not_private', CONTROL))
+        self.assertNotIn('candidate_type', self.store.export(self.dataset, 'A1').splitlines()[0])
+
+    def test_label_free_or_other_dataset_input_does_not_display_saved_answers_as_reference(self):
+        self.start()
+        rows = self.store.images(self.dataset, 'A1')
+        self.store.save(self.dataset, 'A1', rows[0]['image_path'], 'private', 'home', 0)
+        self.app.session_state['_candidate_references'] = {'other_dataset': {
+            rows[0]['image_path']: {'privacy_label': 'private', 'archetype': 'home'}}}
+        self.activate('A1')
+        self.app.radio(key='_annotation_filter').set_value('Annotated').run()
+        text = '\n'.join(x.value for x in self.app.markdown)
+        self.assertIn('Privacy label: Not supplied', text)
+        self.assertIn('Archetype: Not supplied', text)
+        self.assertIn('Location: Airfield', text)
+        self.assertEqual(self.app.radio(key='_privacy_input').value, 'private')
 
     def test_both_annotation_paths_and_single_save_action(self):
         self.start()

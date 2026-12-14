@@ -1,14 +1,34 @@
 """The same compact review interface serves filtering and label validation."""
 import os
 import sqlite3
+from pathlib import Path
 import streamlit as st
+import streamlit.components.v1 as components
 
-from annotation_io import CATEGORIES, inspect_candidates
+from annotation_io import inspect_candidates
+from annotation_ui import display_proposed_labels
 from annotation_images import image_bytes
 from annotation_store import ConflictError
 from review_io import DECISIONS, review_rows, reviewer_id
 from review_store import ReviewStore
 from hybrid_ui import reset_workspace, review_dirty
+
+review_shortcuts = components.declare_component(
+    'review_shortcuts', path=str(Path(__file__).parent / 'review_shortcuts_component'))
+
+
+def shortcut_decision(event, context):
+    """Accept each shortcut once, only for the image/revision currently displayed."""
+    if not isinstance(event, dict) or event.get('context') != context:
+        return ''
+    answer, nonce = event.get('decision'), event.get('nonce')
+    if answer not in DECISIONS or not isinstance(nonce, str) or not nonce:
+        return ''
+    token = (context, nonce)
+    if st.session_state.get('_review_shortcut_event') == token:
+        return ''
+    st.session_state['_review_shortcut_event'] = token
+    return answer
 
 
 @st.cache_resource
@@ -116,24 +136,21 @@ def home(store, dataset, actor, rows):
                 st.error(str(error))
                 usable = False
     with editor:
-        st.caption('Proposed labels')
-        privacy = {'private': 'Private', 'not_private': 'Non-private'}.get(row['privacy_label'], 'Not supplied')
-        st.write('Privacy label: ' + privacy)
-        st.write('Archetype: ' + CATEGORIES.get(row['archetype'], 'Not supplied'))
-        location_parts = row['places365_category'].strip('/').split('/')
-        if len(location_parts[0]) == 1 and len(location_parts) > 1:
-            location_parts = location_parts[1:]
-        location = location_parts[0].replace('_', ' ').capitalize()
-        if len(location_parts) > 1:
-            location += ' (' + ', '.join(part.replace('_', ' ') for part in location_parts[1:]) + ')'
-        st.write('Location: ' + location)
+        display_proposed_labels(row)
+        context = '{}:{}:{}:{}:{}'.format(store.workflow, dataset['id'], actor, current, draft['revision'])
+        event = review_shortcuts(context=context, enabled=usable,
+                                 key='review_shortcuts_' + dataset['id'] + '_' + actor, default=None)
+        shortcut = shortcut_decision(event, context) if usable else ''
+        if shortcut:
+            st.session_state['_review_answer'] = shortcut
+        st.caption('K: Keep · U: Unsure · D: Discard — save and next')
         with st.form('_review_decision_form', border=False):
             answer = st.radio('Decision', DECISIONS, horizontal=True, index=None, key='_review_answer',
                               format_func=str.title)
             advance = st.form_submit_button('Next →', type='primary', use_container_width=True,
                                             disabled=not usable)
-        if advance:
-            draft['decision'] = answer or ''
+        if advance or shortcut:
+            draft['decision'] = shortcut or answer or ''
             if not draft['decision']:
                 st.warning('Select a decision before continuing.')
             else:

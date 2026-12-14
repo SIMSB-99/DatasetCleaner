@@ -3,7 +3,7 @@ import os
 import sqlite3
 import streamlit as st
 
-from annotation_io import CATEGORIES, CONTROL, PRIVATE, candidate_rows, inspect_candidates, normalize_pair, annotator_id
+from annotation_io import CATEGORIES, CONTROL, PRIVATE, candidate_rows, candidate_reference_labels, inspect_candidates, normalize_pair, annotator_id
 from annotation_store import Store, ConflictError
 from annotation_images import image_bytes
 
@@ -34,11 +34,13 @@ def sidebar(store):
                 return
             try:
                 candidates, _ = candidate_rows(upload.getvalue())
+                references = candidate_reference_labels(upload.getvalue())
                 with st.spinner('Loading images…'):
                     resolved, inspected = inspect_candidates(root, candidates)
                     selected = store.register_dataset('Candidate images', resolved, inspected,
                                                       previous_id=st.session_state.get('_selected_dataset'))
                 st.session_state['_selected_dataset'] = selected
+                st.session_state['_candidate_references'] = {selected: references}
                 st.session_state.pop('_reviewer', None)
                 st.session_state.pop('_active_dataset', None)
                 st.session_state.pop('_current_path', None)
@@ -154,6 +156,8 @@ def annotation_controls(store, dataset, actor, rows, visible, index, mode, usabl
     row = visible[index]
     current = row['image_path']
     draft = st.session_state['_draft']
+    references = st.session_state.get('_candidate_references', {}).get(dataset['id'], {})
+    display_proposed_labels(dict(row, **references.get(current, {'privacy_label': '', 'archetype': ''})))
     st.radio('Privacy label', ['private', 'not_private'], index=None, horizontal=True,
              format_func=lambda value: 'Private' if value == 'private' else 'Non-private',
              key='_privacy_input', on_change=privacy_changed)
@@ -204,6 +208,21 @@ def annotation_controls(store, dataset, actor, rows, visible, index, mode, usabl
                     st.rerun()
                 except ConflictError as exc:
                     st.error(str(exc))
+
+
+def display_proposed_labels(row):
+    """Consistent read-only source labels, independent of selected answers."""
+    st.caption('Proposed labels')
+    privacy = {'private': 'Private', 'not_private': 'Non-private'}.get(row.get('privacy_label'), row.get('privacy_label') or 'Not supplied')
+    st.write('Privacy label: ' + privacy)
+    st.write('Archetype: ' + CATEGORIES.get(row.get('archetype'), row.get('archetype') or 'Not supplied'))
+    location_parts = row['places365_category'].strip('/').split('/')
+    if len(location_parts[0]) == 1 and len(location_parts) > 1:
+        location_parts = location_parts[1:]
+    location = location_parts[0].replace('_', ' ').capitalize()
+    if len(location_parts) > 1:
+        location += ' (' + ', '.join(part.replace('_', ' ') for part in location_parts[1:]) + ')'
+    st.write('Location: ' + location)
 
 
 def explorer(store, dataset, actor, rows):

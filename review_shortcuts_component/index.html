@@ -1,0 +1,48 @@
+<!doctype html>
+<html><head><meta charset="utf-8"></head><body><script>
+// Local review-only shortcut bridge. No image data, network calls or dependencies.
+let context = '', enabled = false, busy = false;
+const held = new Set();
+const decisions = {k: 'keep', u: 'unsure', d: 'discard'};
+const send = (type, args) => parent.postMessage({isStreamlitMessage: true, type, ...args}, '*');
+const frame = window.frameElement;
+function keydown(event) {
+  const key = event.key.toLowerCase();
+  if (!enabled || busy || event.repeat || held.has(key) || !decisions[key] ||
+      event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.isComposing ||
+      !frame || !frame.isConnected) return;
+  const target = event.target;
+  if (target && (target.isContentEditable || target.closest('[role="dialog"],dialog,select,textarea') ||
+      (target.tagName === 'INPUT' && !['radio', 'checkbox', 'button', 'submit'].includes(target.type)))) return;
+  held.add(key);
+  busy = true;
+  event.preventDefault();
+  send('streamlit:setComponentValue', {value: {context, decision: decisions[key], nonce: crypto.randomUUID()}, dataType: 'json'});
+}
+function keyup(event) { held.delete(event.key.toLowerCase()); }
+function cleanup() {
+  parent.document.removeEventListener('keydown', keydown);
+  parent.document.removeEventListener('keyup', keyup);
+  window.removeEventListener('keydown', keydown);
+  window.removeEventListener('keyup', keyup);
+  observer.disconnect();
+}
+const observer = new MutationObserver(() => { if (!frame || !frame.isConnected) cleanup(); });
+parent.document.addEventListener('keydown', keydown);
+parent.document.addEventListener('keyup', keyup);
+window.addEventListener('keydown', keydown);
+window.addEventListener('keyup', keyup);
+window.addEventListener('blur', () => held.clear());
+window.addEventListener('pagehide', cleanup);
+observer.observe(parent.document.body, {childList: true, subtree: true});
+window.addEventListener('message', event => {
+  if (event.source !== parent || event.data.type !== 'streamlit:render') return;
+  const args = event.data.args;
+  if (context !== args.context) busy = false;
+  context = args.context;
+  enabled = Boolean(args.enabled) && !event.data.disabled;
+  send('streamlit:setFrameHeight', {height: 0});
+});
+send('streamlit:componentReady', {apiVersion: 1});
+send('streamlit:setFrameHeight', {height: 0});
+</script></body></html>

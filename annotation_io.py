@@ -122,6 +122,14 @@ def candidate_rows(data, encoding='auto'):
     return selected, {'input_count': len(rows), 'candidate_count': len(selected)}
 
 
+def candidate_reference_labels(data, encoding='auto'):
+    """Read display-only source labels separately from annotation responses."""
+    _, rows = read_csv(data, encoding)
+    return {image_metadata(row)['image_path']: {
+        key: row.get(key, '').strip() for key in ('privacy_label', 'archetype')
+    } for row in rows}
+
+
 def normalize_pair(privacy, archetype, allow_blank=False):
     p = re.sub(r'\s+', '_', str(privacy or '').strip().lower().replace('-', '_'))
     if p in ('private', 'privacy_sensitive', 'sensitive', 'yes', 'true', '1'):
