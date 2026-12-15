@@ -12,6 +12,7 @@ from annotation_store import ConflictError
 from review_io import DECISIONS, review_rows, reviewer_id
 from review_store import ReviewStore
 from hybrid_ui import reset_workspace, review_dirty
+from runtime_setup import remember_setup, restore_setup
 
 review_shortcuts = components.declare_component(
     'review_shortcuts', path=str(Path(__file__).parent / 'review_shortcuts_component'))
@@ -64,6 +65,7 @@ def sidebar(store):
                 st.session_state.pop('_review_actor', None)
                 st.session_state.pop('_review_current', None)
                 reset_draft()
+                remember_setup(store.workflow, store.path)
                 st.rerun()
             except (ValueError, OSError) as error:
                 st.error(str(error) if isinstance(error, ValueError) else 'Cannot read the supplied images.')
@@ -90,6 +92,7 @@ def session(store):
                 st.session_state['_review_pending_filter'] = 'Unreviewed'
                 if result['conflicts']:
                     st.session_state['_review_notice'] = 'Existing local decisions were kept where the CSV differed.'
+                remember_setup(store.workflow, store.path)
                 st.rerun()
             except ValueError as error:
                 st.error(str(error))
@@ -223,6 +226,7 @@ def workspace():
                      format_func=lambda value: 'Label validation' if value == 'validation' else 'Initial filtering',
                      disabled=review_dirty(), on_change=task_changed)
         store = open_store(task, os.environ.get('IMGQA_' + task.upper() + '_DB_PATH', ''))
+        restore_setup(task, store)
         sidebar(store)
         for target in ['view', 'filter']:
             key = '_review_pending_' + target

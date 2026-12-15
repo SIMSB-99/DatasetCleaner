@@ -117,7 +117,7 @@ Dataset images and CSVs are provided separately.
 4. Select your answer and click **Next →** to save it and advance.
 5. Download your response CSV from the bottom of the sidebar and return it to the coordinator.
 
-All Home interfaces show the supplied privacy label, archetype and Places365 location above the answer controls. Missing source labels display **Not supplied**. The annotation interface displays labels from Candidate_Metadata.csv separately from the annotator's own answers and does not preselect them. Showing proposed labels means this collection is not blind, despite the existing Blind annotation interface name. Source labels are display-only for the uploaded session; re-upload the CSV after restarting. Annotation Explorer folders continue to reflect only the annotator's own answers.
+All Home interfaces show the supplied privacy label, archetype and Places365 location above the answer controls. Missing source labels display **Not supplied**. The annotation interface displays labels from Candidate_Metadata.csv separately from the annotator's own answers and does not preselect them. Showing proposed labels means this collection is not blind, despite the existing Blind annotation interface name. Source labels are retained in memory for the running Streamlit process; re-upload the CSV after restarting that process. Annotation Explorer folders continue to reflect only the annotator's own answers.
 
 In initial filtering and label validation, **K = Keep**, **U = Unsure**, and **D = Discard** immediately save the displayed image and advance. Mouse selection plus **Next →** still works. Shortcuts are ignored while typing, in dialogs, with modifier keys, or while a shortcut save is pending; holding a key does not label multiple images. Shortcuts are active only on the review Home view, not in annotation or Explorer.
 
@@ -126,6 +126,10 @@ For filtering, load the supplied **F1.csv** to restore existing decisions and co
 For blind annotation, select Private and one archetype, or Non-private, which automatically assigns Non-sensitive Locations.
 
 In filtering and validation, selecting a decision does not refresh the page; **Next →** saves it. Navigating away before clicking Next discards the unsubmitted selection. In blind annotation, changing privacy or archetype refreshes only the answer panel, keeping the image steady. Progress is saved locally. Exporting does not clear it. To resume filtering or validation on another computer, load your latest response CSV with the same dataset. Keep image filenames unchanged.
+
+### Returning after sleep or refreshing the browser
+
+Keep the same browser tab/URL, including its automatic `workspace` parameter. While the Streamlit terminal process is running, the tool remembers your loaded dataset, directory, ID and source labels and restores them after reconnecting. Saved responses resume from the first unfinished image; unsubmitted selections are not saved. A new workspace or an explicit interface/task switch uses its own setup. After stopping and restarting Streamlit, load the CSV, directory and ID again; saved decisions remain in local storage.
 
 Explorer shows folders and counts first. Image thumbnails load in small batches as you scroll inside a folder; there are no page buttons. Clicking a thumbnail opens that image in Home.
 

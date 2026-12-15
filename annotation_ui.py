@@ -6,6 +6,7 @@ import streamlit as st
 from annotation_io import CATEGORIES, CONTROL, PRIVATE, candidate_rows, candidate_reference_labels, inspect_candidates, normalize_pair, annotator_id
 from annotation_store import Store, ConflictError
 from annotation_images import image_bytes
+from runtime_setup import remember_setup, restore_setup
 
 
 @st.cache_resource
@@ -45,6 +46,7 @@ def sidebar(store):
                 st.session_state.pop('_active_dataset', None)
                 st.session_state.pop('_current_path', None)
                 reset_draft()
+                remember_setup('blind', store.path)
                 st.rerun()
             except ValueError as exc:
                 st.error(str(exc))
@@ -52,7 +54,7 @@ def sidebar(store):
                 st.error('Cannot read the image files. Check the dataset root directory.')
 
 
-def activate_reviewer(selected, entered):
+def activate_reviewer(selected, entered, database_path):
     if dirty():
         st.warning('Save or reset the current edits before switching annotator.')
         return
@@ -67,6 +69,7 @@ def activate_reviewer(selected, entered):
     st.session_state.pop('_current_path', None)
     st.session_state['_pending_filter'] = 'Unannotated'
     st.session_state['_pending_view'] = 'Home'
+    remember_setup('blind', database_path)
     st.rerun()
 
 
@@ -83,7 +86,7 @@ def session_controls(store):
             with submit:
                 start = st.form_submit_button('Start / resume', use_container_width=True, type='primary')
         if start:
-            activate_reviewer(selected, entered)
+            activate_reviewer(selected, entered, store.path)
         return None
     return dataset, actor, store.images(selected, actor)
 
@@ -270,6 +273,11 @@ header [data-testid="stToolbar"] {visibility:hidden;}
 def workspace():
     try:
         store = open_store(os.environ.get('IMGQA_BLIND_DB_PATH', ''))
+        restore_setup('blind', store)
+        if '_pending_view' in st.session_state:
+            st.session_state['_view'] = st.session_state.pop('_pending_view')
+        if '_pending_filter' in st.session_state:
+            st.session_state['_annotation_filter'] = st.session_state.pop('_pending_filter')
         sidebar(store)
         if dirty():
             st.session_state['_view'] = st.session_state.get('_last_annotation_view', 'Home')

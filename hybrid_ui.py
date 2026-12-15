@@ -2,9 +2,11 @@
 import streamlit as st
 
 from annotation_ui import STYLE, workspace as annotation_workspace, dirty
+from runtime_setup import forget_setup
 
 
 def reset_workspace():
+    forget_setup()
     for key in list(st.session_state):
         if key.startswith('_') and key not in {'_interface_mode', '_last_interface', '_review_task'}:
             del st.session_state[key]
