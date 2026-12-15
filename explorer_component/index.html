@@ -21,6 +21,8 @@ button{font:inherit;color:inherit;cursor:pointer}.shell{border:1px solid #dce0e5
 <body><div class="shell" id="shell"><nav class="address" id="address" aria-label="Folder path"></nav><div class="body"><aside class="tree" id="tree" aria-label="Folders"></aside><main class="pane" id="pane"><div class="grid" id="grid"></div></main></div><footer class="status" id="status"></footer></div>
 <script>
 let entries=[],categories={},folder='root',expanded=true,sequence=0;
+let inventory='',signature='',pending=null,pendingIds=[],scheduled=false;
+const thumbnails=new Map(),nearby=new Set();
 const icon='<svg class="folder-icon" viewBox="0 0 64 48" aria-hidden="true"><path d="M2 8a5 5 0 0 1 5-5h18l7 7h25a5 5 0 0 1 5 5v27a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/><path fill="#ffd371" d="M2 16h60v26a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/></svg>';
 function send(type,data){window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:type},data),'*')}
 function height(){let h=540;try{h=Math.max(240,parent.innerHeight-window.frameElement.getBoundingClientRect().top-18)}catch(e){}document.getElementById('shell').style.height=h+'px';send('streamlit:setFrameHeight',{height:h+2})}
@@ -31,7 +33,29 @@ function button(text,fn){const b=document.createElement('button');b.type='button
 function treeRow(key,child=false){const b=button('',()=>select(key));b.className=(child?'child ':'')+(folder===key?'selected':'');b.innerHTML=icon;const name=document.createElement('span');name.className='name';name.textContent=title(key);b.appendChild(name);const c=document.createElement('span');c.className='count';c.textContent=items(key).length;b.appendChild(c);return b}
 function folderTile(key){const b=button('',()=>select(key));b.className='tile';b.innerHTML=icon;const label=document.createElement('span');label.className='label';label.textContent=title(key);b.appendChild(label);const count=document.createElement('span');count.className='count';count.textContent=items(key).length+' images';b.appendChild(count);return b}
 function openImage(item){send('streamlit:setComponentValue',{value:{action:'open',image_id:item.id,nonce:Date.now()+'-'+(++sequence)},dataType:'json'})}
+function requestThumbnails(){
+ if(pending||scheduled)return;
+ scheduled=true;
+ queueMicrotask(()=>{scheduled=false;if(pending)return;
+  const ids=[...nearby].filter(id=>!thumbnails.has(id)).slice(0,32);
+  if(!ids.length)return;
+  pending=crypto.randomUUID();pendingIds=ids;
+  send('streamlit:setComponentValue',{value:{action:'thumbnails',ids,inventory,request_id:pending},dataType:'json'});
+ });
+}
+const observer=new IntersectionObserver(changes=>{
+ changes.forEach(change=>{const id=change.target.dataset.id;if(change.isIntersecting)nearby.add(id);else nearby.delete(id)});
+ requestThumbnails();
+},{root:document.getElementById('pane'),rootMargin:'300px'});
+function updateThumbnail(img){
+ if(img.dataset.ready||!thumbnails.has(img.dataset.id))return;
+ img.dataset.ready='1';
+ const pixels=thumbnails.get(img.dataset.id);
+ if(pixels){img.src='data:image/jpeg;base64,'+pixels;img.alt=img.dataset.id}
+ else{img.removeAttribute('src');img.alt='Image unavailable'}
+}
 function render(){
+ observer.disconnect();nearby.clear();
  const tree=document.getElementById('tree');tree.replaceChildren();tree.appendChild(treeRow('root'));
  const branch=document.createElement('div');branch.className='branch';const toggle=button(expanded?'▾':'▸',()=>{expanded=!expanded;render()});toggle.className='toggle';toggle.setAttribute('aria-label',expanded?'Collapse Private':'Expand Private');const privateRow=treeRow('private');privateRow.classList.add('folder-row');branch.append(toggle,privateRow);tree.appendChild(branch);
  if(expanded)Object.keys(categories).forEach(k=>tree.appendChild(treeRow(k,true)));tree.appendChild(treeRow('nonprivate'));tree.appendChild(treeRow('unannotated'));
@@ -40,9 +64,24 @@ function render(){
  const grid=document.getElementById('grid');grid.replaceChildren();let count=0;
  if(folder==='root'){['private','nonprivate','unannotated'].forEach(k=>grid.appendChild(folderTile(k)));count=3}
  else if(folder==='private'){Object.keys(categories).forEach(k=>grid.appendChild(folderTile(k)));count=Object.keys(categories).length}
- else {const images=items(folder);count=images.length;images.forEach(item=>{const tile=button('',()=>openImage(item));tile.className='tile';tile.setAttribute('aria-label','Open '+item.id);if(item.thumbnail){const img=document.createElement('img');img.src='data:image/jpeg;base64,'+item.thumbnail;img.alt=item.id;img.loading='lazy';tile.appendChild(img)}else tile.appendChild(document.createTextNode('Image unavailable'));const label=document.createElement('span');label.className='label';label.textContent=item.id;tile.appendChild(label);grid.appendChild(tile)});if(!count){const empty=document.createElement('div');empty.className='empty';empty.textContent='This folder is empty.';grid.appendChild(empty)}}
+ else {const images=items(folder);count=images.length;images.forEach(item=>{const tile=button('',()=>openImage(item));tile.className='tile';tile.setAttribute('aria-label','Open '+item.id);const img=document.createElement('img');img.dataset.id=item.id;img.alt='Loading thumbnail…';img.loading='lazy';updateThumbnail(img);tile.appendChild(img);observer.observe(img);const label=document.createElement('span');label.className='label';label.textContent=item.id;tile.appendChild(label);grid.appendChild(tile)});if(!count){const empty=document.createElement('div');empty.className='empty';empty.textContent='This folder is empty.';grid.appendChild(empty)}}
  document.getElementById('status').textContent=count+(folder==='root'||folder==='private'?' folders':' images');height();
 }
-window.addEventListener('message',event=>{if(event.source!==parent||event.data.type!=='streamlit:render')return;entries=event.data.args.entries||[];categories=event.data.args.categories||{};render()});
+window.addEventListener('message',event=>{
+ if(event.source!==parent||event.data.type!=='streamlit:render')return;
+ const args=event.data.args;
+ if(inventory!==args.inventory){inventory=args.inventory;thumbnails.clear();pending=null;signature='';folder='root'}
+ const nextEntries=args.entries||[],nextCategories=args.categories||{};
+ const nextSignature=JSON.stringify([nextEntries,nextCategories]);
+ if(nextSignature!==signature){entries=nextEntries;categories=nextCategories;signature=nextSignature;render()}
+ if(pending&&args.request_id===pending){
+  Object.entries(args.thumbnails||{}).forEach(([id,pixels])=>thumbnails.set(id,pixels));
+  // A failed/invalid response must not trigger an endless automatic retry loop.
+  pendingIds.forEach(id=>{if(!thumbnails.has(id))thumbnails.set(id,'')});
+  pending=null;
+  document.querySelectorAll('.tile img').forEach(updateThumbnail);
+  requestThumbnails();
+ }
+});
 window.addEventListener('resize',height);send('streamlit:componentReady',{apiVersion:1});height();
 </script></body></html>

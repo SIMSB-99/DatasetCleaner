@@ -127,6 +127,8 @@ For blind annotation, select Private and one archetype, or Non-private, which au
 
 In filtering and validation, selecting a decision does not refresh the page; **Next →** saves it. Navigating away before clicking Next discards the unsubmitted selection. In blind annotation, changing privacy or archetype refreshes only the answer panel, keeping the image steady. Progress is saved locally. Exporting does not clear it. To resume filtering or validation on another computer, load your latest response CSV with the same dataset. Keep image filenames unchanged.
 
+Explorer shows folders and counts first. Image thumbnails load in small batches as you scroll inside a folder; there are no page buttons. Clicking a thumbnail opens that image in Home.
+
 ## Updating the tool
 
 Stop the app, then run from the `DatasetCleaner` folder:
